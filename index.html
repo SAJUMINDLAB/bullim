@@ -861,7 +861,7 @@
 </main>
 <div id="toast"></div>
 
-<script>window.__BUILD__="20261204190839";</script>
+<script>window.__BUILD__="20261204192641";</script>
 <script>
 (function () {
   "use strict";
@@ -1487,6 +1487,11 @@
       render(); $("loading").classList.add("hide"); $("refresh").classList.remove("spin"); if (msg) toast(msg);
     });
   }
+  // 앱을 열면 지난번에 받은 내용을 먼저 보여 주고(이 폰에만 저장), 뒤에서 시트의 새 내용으로 바꿔요.
+  var CACHE_K = "bullim_cache";
+  function cacheGet() { try { var c = JSON.parse(localStorage.getItem(CACHE_K) || "null"); return c && c.v === 1 && c.d && c.d.today ? c : null; } catch (e) { return null; } }
+  function cachePut(d) { try { localStorage.setItem(CACHE_K, JSON.stringify({ v: 1, at: Date.now(), d: d })); } catch (e) { cacheClear(); } }
+  function cacheClear() { try { localStorage.removeItem(CACHE_K); } catch (e) {} }
 
   // ---------- render ----------
   function render() {
