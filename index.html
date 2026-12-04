@@ -554,6 +554,7 @@
   #phCount { font-size: 13px; color: #c7ccd6; min-width: 44px; text-align: center; }
   #phDel { margin-left: auto; font-size: 14px; }
   #phDel.arm { background: #f04452; }
+  #fSave.arm { background: #ff9f0a; }
   /* AI */
   .ai-box { margin-bottom: 14px; background: linear-gradient(180deg, #fffaf0 0%, #ffffff 70%); }
   .ai-mark { color: #e2a400; margin-right: 2px; }
@@ -860,7 +861,7 @@
 </main>
 <div id="toast"></div>
 
-<script>window.__BUILD__="20261126155550";</script>
+<script>window.__BUILD__="20261204190700";</script>
 <script>
 (function () {
   "use strict";
@@ -884,7 +885,7 @@
   // 알림 띠: ✓ 됐어요 / ! 문제 / 도는 표시 = 하는 중 (…로 끝나는 말)
   function toast(msg) {
     var t = $("toast"); msg = String(msg || "");
-    var bad = /^(문제|못|⚠|실패|오류)|못 했|실패/.test(msg), wait = /…$/.test(msg);
+    var bad = /^(문제|못|⚠|실패|오류|비슷한 내역)|못 했|실패/.test(msg), wait = /…$/.test(msg);
     t.className = bad ? "bad" : wait ? "wait" : "ok";
     t.innerHTML = "<i>" + (bad ? "!" : wait ? "" : "✓") + "</i><span>" + esc(msg) + "</span>";
     void t.offsetWidth; t.classList.add("show");
@@ -1106,6 +1107,7 @@
   };
   var API = "https://sheets.googleapis.com/v4/spreadsheets/" + CFG.sheetId;
   var TOK = "bullim_tok";
+  var LEDGER_LAST = 5003;   // 내역입력 마지막 줄 (4~5003줄, 5000건)
   function enc(s) { return encodeURIComponent(s); }
   function n_(v) { return typeof v === "number" && isFinite(v) ? v : 0; }
   function s_(v) { return v === null || v === undefined ? "" : String(v); }
@@ -1284,7 +1286,7 @@
 
   /** 내역입력 날짜순 정렬 (이미 날짜순이면 건너뜀, 손으로 적는 칸 B~K만) */
   function sortLedger_() {
-    return gapi("GET", "/values:batchGet?ranges=" + enc("'내역입력'!B4:B1003") + "&ranges=" + enc("'내역입력'!L1:N1") +
+    return gapi("GET", "/values:batchGet?ranges=" + enc("'내역입력'!B4:B" + LEDGER_LAST) + "&ranges=" + enc("'내역입력'!L1:N1") +
       "&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER").then(function (j) {
       var col = ((j.valueRanges[0] && j.valueRanges[0].values) || []).map(function (r) { return r[0]; });
       var last = -1;
@@ -1298,7 +1300,7 @@
         return x[2] !== undefined && x[2] !== "" && String(x[2]) !== "전체" && isFinite(Number(x[2]));
       });
       var G = CFG.ledgerSheetId;
-      var fr = { sheetId: G, startRowIndex: 2, endRowIndex: 1003, startColumnIndex: 1, endColumnIndex: 16 };
+      var fr = { sheetId: G, startRowIndex: 2, endRowIndex: LEDGER_LAST, startColumnIndex: 1, endColumnIndex: 16 };
       var reqs = [];
       if (picks.length) reqs.push({ setBasicFilter: { filter: { range: fr } } });
       reqs.push({ sortRange: { range: { sheetId: G, startRowIndex: 3, endRowIndex: 4 + last, startColumnIndex: 1, endColumnIndex: 11 },
@@ -1312,9 +1314,9 @@
   }
   function apiAdd(t) {
     if (!t || !t.date || !t.cat || !Number(t.amount)) return Promise.reject(new Error("날짜, 대분류, 금액은 꼭 넣어 주세요."));
-    return gapi("GET", "/values/" + enc("'내역입력'!B4:B1003") + "?valueRenderOption=UNFORMATTED_VALUE").then(function (j) {
+    return gapi("GET", "/values/" + enc("'내역입력'!B4:B" + LEDGER_LAST) + "?valueRenderOption=UNFORMATTED_VALUE").then(function (j) {
       var col = j.values || [], idx = -1;
-      for (var i = 0; i < 1000; i++) { var v = col[i] && col[i][0]; if (v === undefined || v === "") { idx = i; break; } }
+      for (var i = 0; i < LEDGER_LAST - 3; i++) { var v = col[i] && col[i][0]; if (v === undefined || v === "") { idx = i; break; } }
       if (idx < 0) throw new Error("내역입력 탭에 빈 줄이 없어요.");
       var row = 4 + idx, usd = t.currency === "USD", amt = Number(t.amount);
       return gapi("PUT", "/values/" + enc("'내역입력'!B" + row + ":K" + row) + "?valueInputOption=USER_ENTERED",
@@ -1346,9 +1348,9 @@
   function apiAddMany(list) {
     list = (list || []).filter(function (t) { return t && t.date && t.cat && Number(t.amount); });
     if (!list.length) return Promise.reject(new Error("저장할 내역이 없어요."));
-    return gapi("GET", "/values/" + enc("'내역입력'!B4:B1003") + "?valueRenderOption=UNFORMATTED_VALUE").then(function (j) {
+    return gapi("GET", "/values/" + enc("'내역입력'!B4:B" + LEDGER_LAST) + "?valueRenderOption=UNFORMATTED_VALUE").then(function (j) {
       var col = j.values || [], free = [];
-      for (var i = 0; i < 1000 && free.length < list.length; i++) { var v = col[i] && col[i][0]; if (v === undefined || v === "") free.push(4 + i); }
+      for (var i = 0; i < LEDGER_LAST - 3 && free.length < list.length; i++) { var v = col[i] && col[i][0]; if (v === undefined || v === "") free.push(4 + i); }
       if (free.length < list.length) throw new Error("내역입력 탭에 빈 줄이 모자라요.");
       var data = list.map(function (t, k) {
         var usd = t.currency === "USD", amt = Number(t.amount);
@@ -1456,7 +1458,7 @@
       $("loading").classList.add("hide"); if ($("refresh")) $("refresh").classList.remove("spin");
       if ($("fSave")) { $("fSave").disabled = false; $("fSave").textContent = "저장하기"; }
       document.querySelectorAll("[data-rv-save]").forEach(function (x) { x.disabled = false; x.textContent = "저장"; });
-      if (e && e.noAccess) { try { localStorage.removeItem(TOK); } catch (x) {} showSignin("이 구글 계정은 가계부를 볼 수 없어요. 가계부 시트를 공유받은 계정으로 로그인해 주세요.", true); return; }
+      if (e && e.noAccess) { try { localStorage.removeItem(TOK); } catch (x) {} cacheClear(); showSignin("이 구글 계정은 가계부를 볼 수 없어요. 가계부 시트를 공유받은 계정으로 로그인해 주세요.", true); return; }
       toast("문제가 생겼어요: " + (e && e.message ? e.message : e));
     });
   }
@@ -1470,7 +1472,21 @@
     showSignin("");
   }
 
-  function load(msg) { call("getData", [], function (d) { D = d; if (!ym) ym = d.today.slice(0, 7); render(); $("loading").classList.add("hide"); $("refresh").classList.remove("spin"); if (msg) toast(msg); }); }
+  function load(msg) {
+    var cacheYm = null;
+    if (!D && !msg) {
+      var c = cacheGet();
+      if (c) {
+        try { D = c.d; if (!ym) ym = D.today.slice(0, 7); cacheYm = ym; render(); $("loading").classList.add("hide"); $("refresh").classList.add("spin"); }
+        catch (e) { D = null; cacheClear(); }
+      }
+    }
+    call("getData", [], function (d) {
+      D = d; cachePut(d);
+      if (!ym || ym === cacheYm) ym = d.today.slice(0, 7);
+      render(); $("loading").classList.add("hide"); $("refresh").classList.remove("spin"); if (msg) toast(msg);
+    });
+  }
 
   // ---------- render ----------
   function render() {
@@ -2160,15 +2176,41 @@
     if (foc) { var el = $("fDesc"); el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) {} }
   }
 
+  // 금액 칸: 적는 동안 64300 → 64,300 (커서 위치는 그대로, 달러는 소수점도)
+  function fmtAmt(el) {
+    if (!el) return;
+    var v = el.value, focused = document.activeElement === el;
+    var pos = focused && el.selectionStart != null ? el.selectionStart : v.length;
+    var before = v.slice(0, pos).replace(/[^0-9.]/g, "").length;
+    var neg = /^\s*[-−]/.test(v), t = v.replace(/[^0-9.]/g, ""), dot = t.indexOf(".");
+    var ip = (dot < 0 ? t : t.slice(0, dot)).replace(/^0+(?=\d)/, ""), dp = dot < 0 ? "" : "." + t.slice(dot + 1).replace(/\./g, "");
+    var out = (neg ? "-" : "") + ip.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + dp;
+    if (out === v) return;
+    el.value = out;
+    if (focused) {
+      var n = 0, i = neg ? 1 : 0;
+      while (i < out.length && n < before) { if (/[0-9.]/.test(out.charAt(i))) n++; i++; }
+      try { el.setSelectionRange(i, i); } catch (e) {}
+    }
+  }
+  // 원화 읽기: 1234500 → 123만 4,500원 / 123456789 → 1억 2,345만 6,789원
+  function wonRead(n) {
+    var a = Math.round(Math.abs(n)), eok = Math.floor(a / 1e8), man = Math.floor(a % 1e8 / 1e4), rest = a % 1e4, p = [];
+    if (eok) p.push(eok.toLocaleString("ko-KR") + "억");
+    if (man) p.push(man.toLocaleString("ko-KR") + "만");
+    if (rest || !p.length) p.push(rest.toLocaleString("ko-KR"));
+    return (n < 0 ? "-" : "") + p.join(" ") + "원";
+  }
   function amtHint() {
+    fmtAmt($("fAmt"));
     var v = parseFloat(($("fAmt").value || "").replace(/,/g, ""));
     $("fAmtHint").textContent = !v ? (form.currency === "USD" ? "달러로 받은 금액 그대로 적으면 저장할 때 그날 환율로 원화가 계산돼요." : "") :
-      form.currency === "USD" ? "약 " + won(v * D.asset.fx) + " (현재 환율 기준)" : won(v);
+      form.currency === "USD" ? "약 " + won(v * D.asset.fx) + " (현재 환율 기준)" : wonRead(v);
   }
 
   function clearForm() {
     ["fAmt", "fDesc", "fMemo"].forEach(function (id) { if ($(id)) $(id).value = ""; });
-    sug = null; form.manual = false; form.photos = [];
+    sug = null; form.manual = false; form.photos = []; form.dupSig = "";
     if ($("fDate")) $("fDate").value = D.today;
     form.item = "";
   }
@@ -2192,6 +2234,18 @@
     var back = editing && editing.back; editing = null; clearForm(); renderForm(); showView(back || "list");
   }
 
+  function dupOf(t) {   // 날짜 앞뒤 2일 · 같은 금액(원/달러)인 내역 중 가장 가까운 것
+    var day = function (s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 864e5; };
+    if (!t.date) return null;
+    var d0 = day(t.date), best = null, bd = 9;
+    D.ledger.forEach(function (x) {
+      var a = t.currency === "USD" ? x.usd : x.krw;
+      if (a === "" || Number(a) !== Number(t.amount) || !x.date) return;
+      var dd = Math.abs(day(x.date) - d0);
+      if (dd <= 2 && dd < bd) { best = x; bd = dd; }
+    });
+    return best;
+  }
   function save() {
     var who = ($("fWho").querySelector(".on") || {}).dataset;
     var amt = parseFloat(($("fAmt").value || "").replace(/,/g, ""));
@@ -2209,6 +2263,15 @@
       });
       return;
     }
+    // 같은 금액이 앞뒤 2일 안에 이미 있으면 (알림톡 자동 기록과 겹치는 경우 등) 한 번 더 눌러야 저장
+    var dup = dupOf(t), sig = t.date + "|" + amt + "|" + t.currency;
+    if (dup && form.dupSig !== sig) {
+      form.dupSig = sig; $("fSave").textContent = "그래도 저장"; $("fSave").classList.add("arm");
+      toast("비슷한 내역이 이미 있어요 · " + dup.date.slice(5).replace("-", "/") + " " + (dup.desc || dup.item || dup.cat) + " " +
+        (t.currency === "USD" ? "$" + amt : won(amt)) + (dup.who ? " (" + dup.who + ")" : "") + (/알림톡/.test(dup.memo) ? " · 알림톡 자동" : ""));
+      return;
+    }
+    form.dupSig = ""; $("fSave").classList.remove("arm");
     if (t.who) { store("who", t.who); store("pay_" + t.who, t.pay); }
     $("fSave").disabled = true; $("fSave").textContent = "저장 중…";
     call("addTransaction", [t], function (d) {
@@ -3426,7 +3489,7 @@
     var a = b.dataset.setAct;
     if (a === "test") pushTest();
     else if (a === "budget") { SETS.page = "budget"; SETS.bud = null; SETS.budMsg = ""; setRender(); $("setPanel").scrollTop = 0; }
-    else if (a === "relogin") { try { localStorage.removeItem("bullim_tok"); } catch (x) {} signIn(true); }
+    else if (a === "relogin") { try { localStorage.removeItem("bullim_tok"); } catch (x) {} cacheClear(); signIn(true); }
     else if (a === "cal") signIn();
     else if (a === "update") location.replace(location.pathname + "?u=" + Date.now());
   }
@@ -3485,7 +3548,7 @@
         '<button type="button" class="lk-alt" id="lkAlt">Face ID가 안 돼요 → 구글로 다시 로그인</button></div>';
       document.body.appendChild(el);
       el.querySelector("#lkGo").onclick = function () { lockTry(); };
-      el.querySelector("#lkAlt").onclick = function () { store("lock_reset", "1"); try { localStorage.removeItem("bullim_tok"); } catch (x) {} if (typeof signIn === "function") signIn(true); };
+      el.querySelector("#lkAlt").onclick = function () { store("lock_reset", "1"); try { localStorage.removeItem("bullim_tok"); } catch (x) {} cacheClear(); if (typeof signIn === "function") signIn(true); };
     }
     el.classList.add("show"); document.body.classList.add("set-lock");
     $("lkMsg").textContent = "";
@@ -3523,7 +3586,7 @@
     var t = e.target; if (!t.dataset || t.dataset.bud === undefined || !SETS.bud) return;
     var n = Number(String(t.value).replace(/[^0-9]/g, "")) || 0;
     SETS.bud[Number(t.dataset.bud)].v = n;
-    t.value = n ? n.toLocaleString("ko-KR") : "";
+    fmtAmt(t);   // 쉼표 넣기 (커서 위치 그대로)
     var tot = SETS.bud.reduce(function (s, b) { return s + (Number(b.v) || 0); }, 0);
     if ($("budTot")) $("budTot").textContent = won(tot);
   });
@@ -3622,6 +3685,7 @@
   var qT, sugT;
   document.addEventListener("input", function (e) {
     if (e.target.id === "fAmt") amtHint();
+    if (e.target.id === "evCost") fmtAmt(e.target);
     if (e.target.id === "aiText") aiAddS.text = e.target.value;
     if (e.target.id === "fDesc") { clearTimeout(sugT); sugT = setTimeout(sugCompute, 220); }
     if (e.target.closest && e.target.closest(".rv-memo")) growArea(e.target);
